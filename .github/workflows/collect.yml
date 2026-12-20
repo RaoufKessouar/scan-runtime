@@ -48,7 +48,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ secrets.CONFIG_A }}
-          token: ${{ secrets.CONFIG_B }}
+          ssh-key: ${{ secrets.CONFIG_B }}
           path: source
 
       - name: Runtime
