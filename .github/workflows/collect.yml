@@ -14,14 +14,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: collect
-  cancel-in-progress: false
-
 jobs:
-  execute:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      campaigns: ${{ steps.list.outputs.campaigns }}
 
     steps:
       - name: Window
@@ -51,23 +49,27 @@ jobs:
           ssh-key: ${{ secrets.CONFIG_B }}
           path: source
 
-      - name: Runtime
-        if: steps.window.outputs.enabled == 'true'
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: source/requirements.txt
-
-      - name: Prepare
-        if: steps.window.outputs.enabled == 'true'
-        working-directory: source
-        run: bash .github/runtime.sh prepare
-
-      - name: Execute
+      - name: List
+        id: list
         if: steps.window.outputs.enabled == 'true'
         working-directory: source
         env:
           CONFIG_C: ${{ secrets.CONFIG_C }}
-          STAGE_RADAR_FORCE_SCAN: ${{ inputs.force }}
-        run: bash .github/runtime.sh execute
+        run: bash .github/runtime.sh list
+
+  # One entry per active campaign, each on its own machines. An entry that fails
+  # or runs late never holds the others. Set max-parallel to 1 to run them in turn.
+  campaign:
+    name: ${{ matrix.campaign }}
+    needs: plan
+    if: needs.plan.outputs.campaigns != '' && needs.plan.outputs.campaigns != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        campaign: ${{ fromJSON(needs.plan.outputs.campaigns || '[]') }}
+    uses: ./.github/workflows/campaign.yml
+    with:
+      campaign: ${{ matrix.campaign }}
+      force: ${{ inputs.force || false }}
+    secrets: inherit
